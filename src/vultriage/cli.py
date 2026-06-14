@@ -19,6 +19,7 @@ from vultriage.report import FORMATS, render
 from vultriage.report.json import render_json
 from vultriage.report.markdown import render_markdown
 from vultriage.runner import TrivyNotFoundError, TrivyRunError, run_trivy
+from vultriage.suppressions import SuppressionSet
 
 EXIT_OK = 0
 EXIT_VIOLATIONS = 1
@@ -26,6 +27,7 @@ EXIT_ERROR = 2
 
 _SEVERITIES = ["UNKNOWN", "LOW", "MEDIUM", "HIGH", "CRITICAL"]
 _DEFAULT_CACHE = Path.home() / ".cache" / "vultriage"
+_DEFAULT_IGNORE_FILE = ".vultriage-ignore.yaml"
 
 
 @click.group()
@@ -69,6 +71,17 @@ def cli() -> None:
     help="Fail (exit 1) if any finding matches. Repeatable. "
     "e.g. kev, severity:CRITICAL, cvss:9.0, epss:0.5",
 )
+@click.option(
+    "--ignore",
+    multiple=True,
+    metavar="CVE",
+    help="Suppress a CVE id. Repeatable. e.g. --ignore CVE-2021-44228",
+)
+@click.option(
+    "--ignore-file",
+    type=click.Path(dir_okay=False),
+    help=f"YAML suppression file (default: {_DEFAULT_IGNORE_FILE} if present).",
+)
 @click.option("--no-cache", is_flag=True, help="Disable the on-disk KEV cache.")
 @click.option(
     "--cache-dir",
@@ -88,6 +101,8 @@ def triage_cmd(
     min_severity: str,
     top: int | None,
     fail_on: tuple[str, ...],
+    ignore: tuple[str, ...],
+    ignore_file: str | None,
     no_cache: bool,
     cache_dir: str,
     trivy_path: str,
@@ -102,6 +117,15 @@ def triage_cmd(
     except ValueError as exc:
         err.print(f"[red]error:[/] {exc}")
         sys.exit(EXIT_ERROR)
+
+    # Assemble suppressions from the file (explicit or default) plus --ignore flags.
+    try:
+        suppressions = _load_suppressions(ignore_file, ignore)
+    except (FileNotFoundError, ValueError) as exc:
+        err.print(f"[red]error:[/] {exc}")
+        sys.exit(EXIT_ERROR)
+    for stale in suppressions.expired():
+        err.print(f"[yellow]warning:[/] suppression for {stale.cve} expired ({stale.expires})")
 
     # Load scanner JSON from the chosen source.
     try:
@@ -120,6 +144,7 @@ def triage_cmd(
             offline=offline,
             min_severity=Severity.from_string(min_severity),
             cache_dir=None if no_cache else Path(cache_dir),
+            suppressions=suppressions,
         )
     except UnknownFormatError as exc:
         err.print(f"[red]error:[/] {exc}")
@@ -130,6 +155,9 @@ def triage_cmd(
             f"[yellow]warning:[/] enrichment skipped ({report.enrichment.error}); "
             "results ranked by severity/CVSS only."
         )
+
+    if report.suppressed:
+        err.print(f"[dim]{report.suppressed} finding(s) suppressed.[/]")
 
     _emit(report.findings, fmt, console, output, top)
 
@@ -144,6 +172,19 @@ def triage_cmd(
             sys.exit(EXIT_VIOLATIONS)
 
     sys.exit(EXIT_OK)
+
+
+def _load_suppressions(ignore_file: str | None, ignore: tuple[str, ...]) -> SuppressionSet:
+    """Combine a suppression file (explicit, or the default if present) with --ignore CVEs."""
+    suppressions = SuppressionSet()
+    path = Path(ignore_file) if ignore_file else Path(_DEFAULT_IGNORE_FILE)
+    if ignore_file and not path.exists():
+        raise FileNotFoundError(f"ignore file not found: {ignore_file}")
+    if path.exists():
+        suppressions = SuppressionSet.from_file(path)
+    if ignore:
+        suppressions = suppressions.merged(SuppressionSet.from_cves(list(ignore)))
+    return suppressions
 
 
 def _load_input(input_file: str | None, image: str | None, trivy_path: str) -> Any:

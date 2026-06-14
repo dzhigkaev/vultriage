@@ -11,6 +11,8 @@ from dataclasses import dataclass
 
 import httpx
 
+from ._retry import RetryConfig, get_with_retry
+
 EPSS_API_URL = "https://api.first.org/data/v1/epss"
 _BATCH_SIZE = 100  # keep query string well under URL length limits
 
@@ -25,11 +27,13 @@ def fetch_epss(
     cve_ids: list[str],
     client: httpx.Client | None = None,
     timeout: float = 30.0,
+    retry: RetryConfig | None = None,
 ) -> dict[str, EpssScore]:
     """Look up EPSS scores for the given CVE ids.
 
-    Unknown or non-CVE ids are simply absent from the result. Network/HTTP
-    errors propagate to the caller, which decides whether to continue offline.
+    Unknown or non-CVE ids are simply absent from the result. Transient network/
+    HTTP failures are retried with backoff; fatal errors propagate to the caller,
+    which decides whether to continue offline.
     """
     cves = sorted({c for c in cve_ids if c.upper().startswith("CVE-")})
     if not cves:
@@ -41,8 +45,9 @@ def fetch_epss(
     try:
         for start in range(0, len(cves), _BATCH_SIZE):
             batch = cves[start : start + _BATCH_SIZE]
-            resp = client.get(EPSS_API_URL, params={"cve": ",".join(batch)})
-            resp.raise_for_status()
+            resp = get_with_retry(
+                client, EPSS_API_URL, params={"cve": ",".join(batch)}, config=retry
+            )
             for row in resp.json().get("data", []):
                 cve = row.get("cve")
                 if not cve:

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "vultriage"
-version = "0.1.0"
+version = "0.2.0"
 description = "Triage container vulnerability scanner output: dedupe, enrich with EPSS + CISA KEV, and prioritize what to fix first."
 readme = "README.md"
 license = { text = "Apache-2.0" }
@@ -40,6 +40,7 @@ dependencies = [
     "click>=8.1.0",
     "rich>=13.7.0",
     "httpx>=0.26.0",
+    "PyYAML>=6.0",
 ]
 
 [project.optional-dependencies]

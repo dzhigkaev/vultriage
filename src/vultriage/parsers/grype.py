@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from vultriage.models import Finding, Severity
+from vultriage.models import Finding, Severity, clamp_cvss
 
 
 def _best_cvss(cvss_list: list[dict[str, Any]] | None) -> tuple[float | None, float | None]:
@@ -22,7 +22,7 @@ def _best_cvss(cvss_list: list[dict[str, Any]] | None) -> tuple[float | None, fl
             v3.append(float(base))
         elif version.startswith("2"):
             v2.append(float(base))
-    return (max(v3) if v3 else None), (max(v2) if v2 else None)
+    return clamp_cvss(max(v3) if v3 else None), clamp_cvss(max(v2) if v2 else None)
 
 
 def _fix_version(fix: dict[str, Any] | None) -> str | None:
@@ -35,11 +35,15 @@ def _fix_version(fix: dict[str, Any] | None) -> str | None:
 def parse(data: dict[str, Any]) -> list[Finding]:
     findings: list[Finding] = []
     target = ""
+    digest: str | None = None
     source = data.get("source") or {}
     src_target = source.get("target")
     if isinstance(src_target, dict):
         names = src_target.get("userInput") or src_target.get("imageID")
         target = str(names) if names else ""
+        image_id = src_target.get("imageID")
+        if isinstance(image_id, str) and "sha256:" in image_id:
+            digest = image_id
     elif isinstance(src_target, str):
         target = src_target
 
@@ -64,6 +68,7 @@ def parse(data: dict[str, Any]) -> list[Finding]:
                 package_version=artifact.get("version", ""),
                 severity=severity,
                 target=target,
+                image_digest=digest,
                 package_type=artifact.get("type"),
                 title=vuln.get("description"),
                 primary_url=vuln.get("dataSource"),

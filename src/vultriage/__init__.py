@@ -12,7 +12,17 @@ from __future__ import annotations
 
 from vultriage.core import TriageReport, triage
 from vultriage.models import Finding, Priority, Severity
+from vultriage.suppressions import Suppression, SuppressionSet
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
-__all__ = ["Finding", "Priority", "Severity", "TriageReport", "__version__", "triage"]
+__all__ = [
+    "Finding",
+    "Priority",
+    "Severity",
+    "Suppression",
+    "SuppressionSet",
+    "TriageReport",
+    "__version__",
+    "triage",
+]
