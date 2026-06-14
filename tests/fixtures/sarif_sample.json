@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Trivy",
+          "rules": [
+            {
+              "id": "CVE-2021-44228",
+              "shortDescription": {"text": "log4j RCE"},
+              "helpUri": "https://avd.aquasec.com/nvd/cve-2021-44228",
+              "properties": {"security-severity": "10.0"}
+            },
+            {
+              "id": "CVE-2022-2222",
+              "shortDescription": {"text": "some medium bug"},
+              "properties": {"security-severity": "5.5"}
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "CVE-2021-44228",
+          "level": "error",
+          "message": {"text": "Package: log4j"},
+          "properties": {"package": "log4j", "version": "2.14.1", "target": "nginx:1.21"}
+        },
+        {
+          "ruleId": "CVE-2022-2222",
+          "level": "warning",
+          "message": {"text": "Package: openssl"},
+          "properties": {"package": "openssl", "version": "1.1.1"}
+        }
+      ]
+    }
+  ]
+}
