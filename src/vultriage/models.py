@@ -86,6 +86,7 @@ class Finding:
     package_version: str
     severity: Severity = Severity.UNKNOWN
     target: str = ""
+    image_digest: str | None = None
     package_type: str | None = None
     title: str | None = None
     primary_url: str | None = None
@@ -106,15 +107,31 @@ class Finding:
 
     @property
     def normalized_cvss(self) -> float | None:
-        """CVSS v3 preferred, v2 fallback."""
-        if self.cvss_v3_score is not None:
-            return self.cvss_v3_score
-        return self.cvss_v2_score
+        """CVSS v3 preferred, v2 fallback, clamped to the valid [0, 10] range."""
+        score = self.cvss_v3_score if self.cvss_v3_score is not None else self.cvss_v2_score
+        return clamp_cvss(score)
+
+    @property
+    def cvss_is_fallback(self) -> bool:
+        """True when the normalized score comes from CVSS v2 (no v3 available)."""
+        return self.cvss_v3_score is None and self.cvss_v2_score is not None
+
+    @property
+    def remediation(self) -> str | None:
+        """Human-readable upgrade hint, when a fix is available."""
+        if not self.fix_version:
+            return None
+        return f"Upgrade {self.package_name} {self.package_version} → {self.fix_version}"
 
     @property
     def composite_key(self) -> tuple[str, str, str, str]:
-        """Identity used for deduplication across scanners."""
-        return (self.target, self.cve_id, self.package_name, self.package_version)
+        """Identity used for deduplication across scanners.
+
+        Prefers the immutable image digest when known so the same image scanned
+        under different tags/targets collapses correctly; falls back to ``target``.
+        """
+        scope = self.image_digest or self.target
+        return (scope, self.cve_id, self.package_name, self.package_version)
 
     def merged_with(self, other: Finding) -> Finding:
         """Combine two findings that share a composite key.
@@ -131,6 +148,7 @@ class Finding:
             fix_version=self.fix_version or other.fix_version,
             cvss_v3_score=_max_opt(self.cvss_v3_score, other.cvss_v3_score),
             cvss_v2_score=_max_opt(self.cvss_v2_score, other.cvss_v2_score),
+            image_digest=self.image_digest or other.image_digest,
             sources=self.sources | other.sources,
         )
 
@@ -138,3 +156,10 @@ class Finding:
 def _max_opt(a: float | None, b: float | None) -> float | None:
     values = [v for v in (a, b) if v is not None]
     return max(values) if values else None
+
+
+def clamp_cvss(score: float | None) -> float | None:
+    """Clamp a CVSS score into the valid [0.0, 10.0] range (None passes through)."""
+    if score is None:
+        return None
+    return max(0.0, min(10.0, score))

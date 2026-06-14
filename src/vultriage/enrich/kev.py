@@ -14,6 +14,8 @@ from pathlib import Path
 
 import httpx
 
+from ._retry import RetryConfig, get_with_retry
+
 KEV_URL = (
     "https://www.cisa.gov/sites/default/files/feeds/"
     "known_exploited_vulnerabilities.json"
@@ -32,10 +34,12 @@ def fetch_kev(
     cache_dir: Path | None = None,
     ttl: int = _DEFAULT_TTL,
     timeout: float = 30.0,
+    retry: RetryConfig | None = None,
 ) -> dict[str, str]:
     """Return a mapping of ``CVE-id -> dueDate`` for all KEV entries.
 
-    Uses an on-disk cache under ``cache_dir`` when provided and fresh.
+    Uses an on-disk cache under ``cache_dir`` when provided and fresh. Transient
+    download failures are retried with backoff.
     """
     cache = _cache_path(cache_dir)
     if cache and cache.exists() and (time.time() - cache.stat().st_mtime) < ttl:
@@ -45,8 +49,7 @@ def fetch_kev(
     owns_client = client is None
     client = client or httpx.Client(timeout=timeout)
     try:
-        resp = client.get(KEV_URL)
-        resp.raise_for_status()
+        resp = get_with_retry(client, KEV_URL, config=retry)
         raw = resp.json()
     finally:
         if owns_client:

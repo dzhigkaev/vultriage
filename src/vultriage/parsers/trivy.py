@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from vultriage.models import Finding, Severity
+from vultriage.models import Finding, Severity, clamp_cvss
 
 
 def _best_cvss(cvss: dict[str, Any] | None) -> tuple[float | None, float | None]:
@@ -20,12 +20,25 @@ def _best_cvss(cvss: dict[str, Any] | None) -> tuple[float | None, float | None]
             v3.append(float(s))
         if (s := vendor.get("V2Score")) is not None:
             v2.append(float(s))
-    return (max(v3) if v3 else None), (max(v2) if v2 else None)
+    return clamp_cvss(max(v3) if v3 else None), clamp_cvss(max(v2) if v2 else None)
+
+
+def _image_digest(data: dict[str, Any]) -> str | None:
+    """Pull the sha256 image digest from Trivy metadata, if present."""
+    metadata = data.get("Metadata") or {}
+    for digest_ref in metadata.get("RepoDigests") or []:
+        if "@" in digest_ref:
+            return digest_ref.split("@", 1)[1]
+    image_id = metadata.get("ImageID")
+    if isinstance(image_id, str) and image_id.startswith("sha256:"):
+        return image_id
+    return None
 
 
 def parse(data: dict[str, Any]) -> list[Finding]:
     findings: list[Finding] = []
     artifact = data.get("ArtifactName", "")
+    digest = _image_digest(data)
     for result in data.get("Results") or []:
         target = result.get("Target") or artifact
         full_target = f"{artifact}:{target}" if artifact and target != artifact else target
@@ -41,6 +54,7 @@ def parse(data: dict[str, Any]) -> list[Finding]:
                     package_version=vuln.get("InstalledVersion", ""),
                     severity=severity,
                     target=full_target,
+                    image_digest=digest,
                     package_type=result.get("Type"),
                     title=vuln.get("Title"),
                     primary_url=vuln.get("PrimaryURL"),

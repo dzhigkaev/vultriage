@@ -79,6 +79,31 @@ vultriage triage scan.json \
 | `cvss:9.0` | Normalized CVSS ≥ value |
 | `epss:0.5` | EPSS score ≥ value |
 
+### Suppress accepted-risk / false-positive CVEs
+
+Silence specific CVEs without losing the audit trail. Suppressions need a reason
+and can carry an expiry, so risk acceptances don't live forever (expired ones are
+ignored and a warning is printed).
+
+```bash
+# One-off, inline:
+vultriage triage scan.json --ignore CVE-2021-44228 --ignore CVE-2020-0001
+
+# Or a checked-in file (auto-loaded from .vultriage-ignore.yaml in the cwd):
+vultriage triage scan.json --ignore-file .vultriage-ignore.yaml
+```
+
+```yaml
+# .vultriage-ignore.yaml
+suppressions:
+  - cve: CVE-2021-44228
+    reason: "Not reachable; log4j not used at runtime"
+    expires: 2026-12-31
+  - cve: CVE-2020-0001
+    package: zlib          # optional: scope to one package
+    reason: "Accepted risk, tracked in JIRA-1234"
+```
+
 ### Other flags
 
 | Flag | Purpose |
@@ -86,8 +111,14 @@ vultriage triage scan.json \
 | `--offline` | Skip EPSS/KEV lookups (rank by severity/CVSS only) |
 | `--min-severity HIGH` | Drop low-severity findings before triage |
 | `--top 20` / `-n 20` | Show only the top N findings |
+| `--ignore CVE-…` | Suppress a CVE (repeatable) |
+| `--ignore-file FILE` | YAML suppression file (default: `.vultriage-ignore.yaml`) |
 | `--source trivy` | Force a parser instead of autodetecting |
 | `--no-cache` | Disable the on-disk KEV cache |
+
+EPSS/KEV lookups automatically **retry transient failures** (429/5xx/network) with
+exponential backoff (honoring `Retry-After`), so a one-off API hiccup won't drop
+your enrichment.
 
 ## Priority buckets
 
